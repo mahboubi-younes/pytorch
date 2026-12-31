@@ -343,6 +343,35 @@ if HAS_CPU and not torch.backends.mps.is_available():
         device = "cpu"
         autocast = torch.cpu.amp.autocast
 
+        @inductor_config.patch({"freezing": True})
+        @torch.no_grad()
+        def test_conv_binary_folding_rejects_lower_rank_spatial_broadcast(self):
+            class ConvWithSpatialConstant(nn.Module):
+                def __init__(self, op):
+                    super().__init__()
+                    self.conv = nn.Conv2d(3, 4, kernel_size=1, bias=False)
+                    # Right-aligned [1, 4] broadcasts over W, not C.
+                    # W == C makes the old folding predicate misidentify it.
+                    self.register_buffer(
+                        "other", torch.tensor([[2.0, 3.0, 4.0, 5.0]])
+                    )
+                    self.op = op
+
+                def forward(self, x):
+                    return self.op(self.conv(x), self.other)
+
+            x = torch.randn(1, 3, 2, 4)
+            for op in (torch.add, torch.sub, torch.mul, torch.div):
+                torch._dynamo.reset()
+                counters.clear()
+                mod = ConvWithSpatialConstant(op).eval()
+                expected = mod(x)
+                actual = torch.compile(mod, fullgraph=True)(x)
+                self.assertEqual(actual, expected)
+                # The unsafe fusion must be declined; normal broadcasting
+                # in the pointwise operation preserves eager semantics.
+                self.assertEqual(counters["inductor"]["binary_folding"], 0)
+
         @torch.no_grad()
         def test_conv_binary_folding_rejects_dynamic_bias(self):
             class ConvWithDynamicBias(nn.Module):
