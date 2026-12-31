@@ -154,6 +154,10 @@ def binary_folding_init():
         other_shape = other_tensor.shape
         if len(weight_shape) < len(other_shape):
             return False
+        # All-ones tensors are safe regardless of rank: they broadcast as
+        # scalars and do not select a convolution channel or spatial axis.
+        if all(dim == 1 for dim in other_shape):
+            return True
         if len(weight_shape) == len(other_shape) + 1:
             # weight shape is [o, i, *], other_shape is [o, 1...].
             for i in reversed(range(len(other_shape))):
@@ -161,14 +165,19 @@ def binary_folding_init():
                     continue
                 if other_shape[i] != 1:
                     return False
-        else:
-            # weight shape is [o, i, *], other_shape is [1, i, *]
+            return True
+        if len(weight_shape) == len(other_shape):
+            # weight shape is [o, i, *], other_shape is [1, i, *].
+            # The channel-axis exception is only valid at equal rank. A
+            # lower-rank tensor is right-aligned for broadcasting, so its
+            # dimension 1 may refer to a spatial axis instead of channels.
             for i in reversed(range(len(other_shape))):
                 if i == 1 and weight_shape[0] == other_shape[i]:
                     continue
                 if other_shape[i] != 1:
                     return False
-        return True
+            return True
+        return False
 
     def _op_not_broadcasting_with_linear(weight_tensor, other_tensor, has_reshape):
         weight_shape = weight_tensor.shape
