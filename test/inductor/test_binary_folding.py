@@ -343,7 +343,7 @@ if HAS_CPU and not torch.backends.mps.is_available():
         device = "cpu"
         autocast = torch.cpu.amp.autocast
 
-        @inductor_config.patch({"freezing": True})
+        @inductor_config.patch({"freezing": True, "fx_graph_cache": False})
         @torch.no_grad()
         def test_conv_binary_folding_rejects_lower_rank_spatial_broadcast(self):
             class ConvWithSpatialConstant(nn.Module):
